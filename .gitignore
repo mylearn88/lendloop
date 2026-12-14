@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.vercel/
+convex/_generated/
+coverage/
+.DS_Store
+
+*.tsbuildinfo

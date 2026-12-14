@@ -1,0 +1,120 @@
+{
+  "name": "LendLoop - Request notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request-event",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "Request event webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nconst secret=process.env.WEBHOOK_HMAC_SECRET||'';\nconst headers=$input.first().json.headers||{};\nconst body=$input.first().json.body||{};\nconst ts=Number(headers['x-lendloop-timestamp']||0);\nconst sig=headers['x-lendloop-signature']||'';\nconst raw=JSON.stringify(body);\nconst expected=crypto.createHmac('sha256',secret).update(ts+'.'+raw).digest('hex');\nconst fresh=Math.abs(Math.floor(Date.now()/1000)-ts)<=300;\nconst valid=secret&&fresh&&sig.length===expected.length&&crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(expected));\nif(!valid){throw new Error('Invalid webhook signature or stale timestamp');}\nconst seen=$getWorkflowStaticData('global');\nseen.events=seen.events||{};\nif(seen.events[body.eventId]){return [{json:{ok:true,duplicate:true,eventId:body.eventId}}];}\nseen.events[body.eventId]=Date.now();\nreturn [{json:{ok:true,duplicate:false,...body}}];"
+      },
+      "id": "verify",
+      "name": "Verify HMAC + dedupe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const e=$input.first().json;\nif(e.duplicate){return [{json:{ok:true,duplicate:true}}];}\n// Mock notification: replace this node with Email/Slack/Discord after Ash approves a channel.\nconsole.log('LendLoop notification', e.type, e.toolName, e.status, 'for user', e.recipientUserId);\nreturn [{json:{ok:true,notified:true,eventId:e.eventId}}];"
+      },
+      "id": "notify",
+      "name": "Notify (mock log - replace with email/Slack)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "console.error('LendLoop request-notification workflow failed');\nreturn [{json:{ok:false,error:'workflow failure logged'}}];"
+      },
+      "id": "err",
+      "name": "Error handler (log failure)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        460,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "Request event webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC + dedupe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC + dedupe": {
+      "main": [
+        [
+          {
+            "node": "Notify (mock log - replace with email/Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify (mock log - replace with email/Slack)": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "errorWorkflow": "",
+    "saveExecutionProgress": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

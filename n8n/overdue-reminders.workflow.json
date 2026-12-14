@@ -1,0 +1,106 @@
+{
+  "name": "LendLoop - Daily overdue reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "Daily 09:00 PKT",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nconst secret=process.env.WEBHOOK_HMAC_SECRET||'';\nconst base=(process.env.CONVEX_SITE_URL||'').replace(/\\/$/,'');\nif(!secret||!base){throw new Error('Set WEBHOOK_HMAC_SECRET and CONVEX_SITE_URL in n8n env');}\nconst body='{}';const ts=Math.floor(Date.now()/1000);\nconst sig=crypto.createHmac('sha256',secret).update(ts+'.'+body).digest('hex');\nconst res=await fetch(base+'/n8n/overdue',{method:'POST',headers:{'content-type':'application/json','x-lendloop-timestamp':String(ts),'x-lendloop-signature':sig},body});\nif(!res.ok){throw new Error('Convex overdue fetch failed: '+res.status);}\nconst data=await res.json();\nreturn (data.loans||[]).map(loan=>({json:loan}));"
+      },
+      "id": "fetch",
+      "name": "Fetch overdue loans (signed)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const loan=$input.first().json;\n// Mock reminder: replace with Email/Slack/Discord after Ash approves a channel.\nconsole.log('LendLoop overdue reminder', loan.toolName, 'due', loan.endDate, 'for user', loan.borrowerUserId);\nreturn [{json:loan}];"
+      },
+      "id": "notify",
+      "name": "Send reminder (mock log)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nconst secret=process.env.WEBHOOK_HMAC_SECRET||'';\nconst base=(process.env.CONVEX_SITE_URL||'').replace(/\\/$/,'');\nconst loan=$input.first().json;\nconst body=JSON.stringify({requestId:loan.requestId,reminderKey:loan.reminderKey});\nconst ts=Math.floor(Date.now()/1000);\nconst sig=crypto.createHmac('sha256',secret).update(ts+'.'+body).digest('hex');\nlet lastError='';\nfor(let attempt=1;attempt<=3;attempt++){\n  try{\n    const res=await fetch(base+'/n8n/reminder-sent',{method:'POST',headers:{'content-type':'application/json','x-lendloop-timestamp':String(ts),'x-lendloop-signature':sig},body});\n    if(res.ok){return [{json:{ok:true,requestId:loan.requestId,attempt}}];}\n    lastError='Convex write-back failed: '+res.status;\n  }catch(e){lastError=e.message;}\n  await new Promise(r=>setTimeout(r,attempt*1000));\n}\nthrow new Error(lastError);"
+      },
+      "id": "writeback",
+      "name": "Write back reminder (signed, idempotent)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        900,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Daily 09:00 PKT": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans (signed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans (signed)": {
+      "main": [
+        [
+          {
+            "node": "Send reminder (mock log)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminder (mock log)": {
+      "main": [
+        [
+          {
+            "node": "Write back reminder (signed, idempotent)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveExecutionProgress": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
